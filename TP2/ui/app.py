@@ -59,12 +59,17 @@ class App:
 
         self.res_sel = 0  # 200×150
         self.cena = cena_demo()
+        self.nome_cena = "demo"
         self.construcao = []  # vertices em coordenadas de cena da primitiva atual
         self.toast = None
+        self.renders = 0
+        self._versao_cena = 0
+        self._mostrar_renderizando = False
 
         self._montar_widgets()
         self._renderizar_cena()
         self._calcular_geometria_imagem()
+        self._estado_render = (self._versao_cena, self._assinatura_config())
 
     # ------------------------------------------------------------------ setup
     def _montar_widgets(self):
@@ -108,20 +113,45 @@ class App:
     def _larg_botao(self, texto):
         return self.fontes["controle"].size(texto)[0] + 28
 
+    def _config_atual(self):
+        largura, altura = _RES_VALOR[self.chips_resolucao.selecionado]
+        tecnica = ("sem_aa", "ssaa", "area")[self.seg_tecnica.selecionado]
+        fator = int(FATORES[self.chips_fator.selecionado][:-1])
+        padrao = ("regular", "jitter", "rgss")[self.chips_padrao.selecionado]
+        filtro = ("caixa", "conico")[self.chips_filtro.selecionado]
+        return ConfigRender(largura, altura, tecnica=tecnica, fator=fator,
+                            padrao=padrao, filtro=filtro)
+
+    def _assinatura_config(self):
+        c = self._config_atual()
+        base = (c.largura, c.altura, c.tecnica)
+        if c.tecnica == "ssaa":
+            return base + (c.fator, c.padrao)
+        if c.tecnica == "area":
+            return base + (c.filtro,)
+        return base
+
     def _renderizar_cena(self):
-        largura, altura = _RES_VALOR[self.res_sel]
-        config = ConfigRender(largura, altura, tecnica="sem_aa")
-        fb, self.tempo_render = renderizar(self.cena, config)
-        self.res_render = (largura, altura)
-        self.superficie_cena = self._superficie_de_fb(fb)
+        config = self._config_atual()
+        self.fb, self.tempo_render = renderizar(self.cena, config)
+        self.res_render = (config.largura, config.altura)
+        self.superficie_cena = self._superficie_de_fb(self.fb)
+        self.renders += 1
 
     def _calcular_geometria_imagem(self):
         area = self._area_trabalho()
         w, h = self.res_render
         disp_w = area.width - 2 * FOLGA_IMAGEM
         disp_h = area.height - 2 * FOLGA_IMAGEM
-        escala = max(1, min(disp_w // w, disp_h // h))
-        img_w, img_h = w * escala, h * escala
+        if w <= disp_w and h <= disp_h:
+            # cabe: amplia por fator inteiro (vizinho mais proximo)
+            escala = max(1, min(disp_w // w, disp_h // h))
+            self.reduzida = False
+        else:
+            # nem 1x cabe: reduz por amostragem simples apenas para exibicao
+            escala = min(disp_w / w, disp_h / h)
+            self.reduzida = True
+        img_w, img_h = int(w * escala), int(h * escala)
         ix = area.x + (area.width - img_w) // 2
         iy = area.y + (area.height - 24 - img_h) // 2
         self._geo = (escala, ix, iy, img_w, img_h)
@@ -176,10 +206,14 @@ class App:
         w, h = self.res_render
         return Cena(w, h, [])
 
+    def _marcar_mudanca(self):
+        self._versao_cena += 1
+
     def _adicionar(self, primitiva):
         self.cena.primitivas.append(primitiva)
         self.construcao = []
-        self._renderizar_cena()
+        self.nome_cena = "cena"
+        self._marcar_mudanca()
 
     def _fechar_poligono(self):
         if len(self.construcao) >= 3:
@@ -191,21 +225,23 @@ class App:
             self.construcao = []
         elif self.cena.primitivas:
             self.cena.primitivas.pop()
-            self._renderizar_cena()
+            self._marcar_mudanca()
 
     def _limpar(self):
         self.cena = self._nova_cena_vazia()
+        self.nome_cena = "cena"
         self.construcao = []
-        self._renderizar_cena()
+        self._marcar_mudanca()
 
-    def _carregar(self, cena):
+    def _carregar(self, cena, nome):
         self.cena = cena
+        self.nome_cena = nome
         self.construcao = []
-        self._renderizar_cena()
+        self._marcar_mudanca()
 
     def _abrir(self):
         if os.path.exists(CAMINHO_CENA_UI):
-            self._carregar(Cena.carregar_json(CAMINHO_CENA_UI))
+            self._carregar(Cena.carregar_json(CAMINHO_CENA_UI), "cena_ui")
             self.toast = Toast(f"Cena aberta de {CAMINHO_CENA_UI}", "sucesso")
         else:
             self.toast = Toast(f"Nenhuma cena em {CAMINHO_CENA_UI}", "erro")
@@ -216,14 +252,60 @@ class App:
 
     def _acao_topo(self, texto):
         acoes = {
-            "Demo": lambda: self._carregar(cena_demo()),
-            "Estresse": lambda: self._carregar(cena_estresse()),
+            "Demo": lambda: self._carregar(cena_demo(), "demo"),
+            "Estresse": lambda: self._carregar(cena_estresse(), "estresse"),
             "Abrir": self._abrir,
             "Salvar": self._salvar,
             "Desfazer": self._desfazer,
             "Limpar": self._limpar,
         }
         acoes[texto]()
+
+    # --------------------------------------------------------- render e export
+    def _talvez_renderizar(self):
+        estado = (self._versao_cena, self._assinatura_config())
+        if estado == self._estado_render:
+            return False
+        # desenha "Renderizando…" antes de iniciar o render (secao 13)
+        self._mostrar_renderizando = True
+        self.desenhar()
+        pygame.display.flip()
+        self._mostrar_renderizando = False
+        self._renderizar_cena()
+        self._calcular_geometria_imagem()
+        self._estado_render = estado
+        return True
+
+    def _nome_parametros(self):
+        c = self._config_atual()
+        if c.tecnica == "ssaa":
+            return f"{c.fator}x_{c.padrao}"
+        if c.tecnica == "area":
+            return c.filtro
+        return ""
+
+    def _caminho_export(self):
+        c = self._config_atual()
+        partes = [self.nome_cena, c.tecnica]
+        param = self._nome_parametros()
+        if param:
+            partes.append(param)
+        partes.append(f"{c.largura}x{c.altura}")
+        base = "_".join(partes)
+        caminho = os.path.join("saida", base + ".png")
+        i = 1
+        while os.path.exists(caminho):
+            caminho = os.path.join("saida", f"{base}_{i}.png")
+            i += 1
+        return caminho
+
+    def _exportar_png(self):
+        try:
+            caminho = self._caminho_export()
+            self.fb.salvar_png(caminho)
+            self.toast = Toast(f"PNG salvo em {caminho}", "sucesso")
+        except Exception as erro:  # pragma: no cover - caminho de erro raro
+            self.toast = Toast(f"Falha ao exportar: {erro}", "erro")
 
     # ------------------------------------------------------------- loop
     def executar(self):
@@ -232,6 +314,7 @@ class App:
             for evento in pygame.event.get():
                 self._tratar_evento(evento)
             self._atualizar(dt)
+            self._talvez_renderizar()
             self.desenhar()
             pygame.display.flip()
         pygame.quit()
@@ -269,6 +352,9 @@ class App:
             return
         if modo == 2 and self.btn_fechar.habilitado and self.btn_fechar.clicou(pos):
             self._fechar_poligono()
+            return
+        if self.btn_exportar.clicou(pos):
+            self._exportar_png()
             return
         for b in self.botoes_topo:
             if b.clicou(pos):
@@ -406,16 +492,28 @@ class App:
         barra = pygame.Rect(LARG_PAINEL, y, LARGURA_JANELA - LARG_PAINEL, ALTURA_STATUS)
         pygame.draw.rect(self.tela, Paleta.superficie, barra)
         pygame.draw.line(self.tela, Paleta.divisor, (LARG_PAINEL, y), (LARGURA_JANELA, y))
-        w, h = self.res_render
-        texto = (f"{TECNICAS[self._tecnica_atual()]} · {w} × {h} · "
-                 f"{len(self.cena.primitivas)} primitivas · "
-                 f"render {self.tempo_render * 1000:.0f} ms")
+        if self._mostrar_renderizando:
+            texto = "Renderizando…"
+        else:
+            w, h = self.res_render
+            param = self._param_status()
+            texto = (f"{TECNICAS[self._tecnica_atual()]}{param} · {w} × {h} · "
+                     f"{len(self.cena.primitivas)} primitivas · "
+                     f"render {self.tempo_render * 1000:.0f} ms")
         img = self.fontes["status"].render(texto, True, Paleta.texto_secundario)
         self.tela.blit(img, (LARG_PAINEL + 16, y + ALTURA_STATUS // 2 -
                              img.get_height() // 2))
         img_d = self.fontes["status"].render(self._dica(), True, Paleta.texto_secundario)
         self.tela.blit(img_d, img_d.get_rect(
             midright=(LARGURA_JANELA - 16, y + ALTURA_STATUS // 2)))
+
+    def _param_status(self):
+        t = self.seg_tecnica.selecionado
+        if t == 1:
+            return f" {FATORES[self.chips_fator.selecionado]} {PADROES[self.chips_padrao.selecionado]}"
+        if t == 2:
+            return f" {FILTROS[self.chips_filtro.selecionado]}"
+        return ""
 
     def _dica(self):
         modo = self.seg_desenho.selecionado
@@ -445,7 +543,10 @@ class App:
         pygame.draw.rect(self.tela, Paleta.divisor,
                          pygame.Rect(ix - 1, iy - 1, img_w + 2, img_h + 2), width=1)
         w, h = self.res_render
-        legenda = f"{w} × {h} · exibida a {escala}×"
+        if self.reduzida:
+            legenda = f"{w} × {h} · reduzida para exibição ({escala:.2f}×)"
+        else:
+            legenda = f"{w} × {h} · exibida a {escala}×"
         img_leg = self.fontes["valor"].render(legenda, True, Paleta.texto_secundario)
         self.tela.blit(img_leg, img_leg.get_rect(
             center=(area.centerx, iy + img_h + 12 + img_leg.get_height() // 2)))

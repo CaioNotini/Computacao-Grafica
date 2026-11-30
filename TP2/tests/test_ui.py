@@ -127,3 +127,69 @@ def test_chips_de_fator_cabem_em_uma_linha():
     linhas = {r.y for r in app.chips_fator.rects}
     assert len(linhas) == 1
     pygame.quit()
+
+
+def test_exibicao_reduz_quando_nao_cabe():
+    app = App()
+    app.res_render = (1600, 1200)
+    app._calcular_geometria_imagem()
+    assert app.reduzida is True
+    assert app._geo[0] < 1  # escala fracionaria
+    pygame.quit()
+
+
+def test_config_gerada_pela_ui_por_tecnica():
+    app = App()
+    # SSAA 4x RGSS
+    app.seg_tecnica.selecionado = 1
+    app.chips_fator.selecionado = 2   # 4×
+    app.chips_padrao.selecionado = 2  # RGSS
+    c = app._config_atual()
+    assert (c.tecnica, c.fator, c.padrao) == ("ssaa", 4, "rgss")
+    # Area conico
+    app.seg_tecnica.selecionado = 2
+    app.chips_filtro.selecionado = 1
+    c = app._config_atual()
+    assert (c.tecnica, c.filtro) == ("area", "conico")
+    # Sem AA
+    app.seg_tecnica.selecionado = 0
+    assert app._config_atual().tecnica == "sem_aa"
+    # resolucao
+    app.chips_resolucao.selecionado = 2  # 800×600
+    c = app._config_atual()
+    assert (c.largura, c.altura) == (800, 600)
+    pygame.quit()
+
+
+def test_render_so_dispara_quando_config_ou_cena_muda():
+    app = App()
+    n0 = app.renders
+    # mudar tecnica dispara re-render
+    app.seg_tecnica.selecionado = 1
+    assert app._talvez_renderizar() is True
+    assert app.renders == n0 + 1
+    # sem mudanca (ex.: so mover o mouse / hover) nao dispara
+    app.desenhar(mouse=(600, 400))
+    assert app._talvez_renderizar() is False
+    assert app.renders == n0 + 1
+    pygame.quit()
+
+
+def test_exportar_png_dimensao_nome_e_sem_sobrescrever(tmp_path, monkeypatch):
+    import glob
+    monkeypatch.chdir(tmp_path)
+    app = App()
+    app.seg_tecnica.selecionado = 1
+    app.chips_fator.selecionado = 2   # 4×
+    app.chips_padrao.selecionado = 2  # RGSS
+    app._renderizar_cena()
+    app._exportar_png()
+    arqs = glob.glob("saida/*.png")
+    assert len(arqs) == 1
+    assert os.path.basename(arqs[0]) == "demo_ssaa_4x_rgss_200x150.png"
+    imagem = pygame.image.load(arqs[0])
+    assert imagem.get_size() == (200, 150)
+    # exportar de novo nao sobrescreve: cria sufixo numerico
+    app._exportar_png()
+    assert os.path.exists(os.path.join("saida", "demo_ssaa_4x_rgss_200x150_1.png"))
+    pygame.quit()

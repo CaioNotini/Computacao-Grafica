@@ -1,7 +1,7 @@
 # Especificação Visual da Interface (TP2)
 
 Papel: define a aparência e o layout da interface gráfica do TP2.
-Relaciona-se com: [plano.md](../plano.md) (Fase 8)
+Relaciona-se com: [plano.md](../../plano.md) (Fase 8)
 
 ## 1. Objetivo
 

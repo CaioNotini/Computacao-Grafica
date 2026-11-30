@@ -20,7 +20,7 @@ _REGIOES = [
 ]
 
 _ZOOM = 8
-_REPETICOES = 5
+_REPETICOES = 3
 
 
 def _variantes(fatores, padroes, filtros):

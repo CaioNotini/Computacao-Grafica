@@ -43,6 +43,8 @@ def _deslocamentos(largura: float):
 
 
 def desenhar_reta(fb, reta: Reta) -> None:
+    """Rasteriza a reta por Bresenham; se largura > 1, aplica um pincel
+    perpendicular ao eixo dominante."""
     i0, j0 = math.floor(reta.x1), math.floor(reta.y1)
     i1, j1 = math.floor(reta.x2), math.floor(reta.y2)
     pontos = _bresenham(i0, j0, i1, j1)
@@ -104,6 +106,8 @@ def _preencher_disco(fb, ic: int, jc: int, r: int) -> None:
 
 
 def desenhar_circunferencia(fb, circ: Circunferencia) -> None:
+    """Rasteriza a circunferencia pelo ponto medio; preenchida vira disco e,
+    com largura > 1, preenche a faixa do anel entre os raios externo e interno."""
     ic, jc = math.floor(circ.cx), math.floor(circ.cy)
     r = round(circ.raio)
     if r < 0:
@@ -194,6 +198,8 @@ def _desenhar_contorno_poligono(fb, pol: Poligono) -> None:
 
 
 def desenhar_poligono(fb, pol: Poligono) -> None:
+    """Desenha o poligono: quando preenchido, aplica o scanline par-impar e,
+    em seguida, o contorno (Bresenham em cada aresta)."""
     if pol.preenchido:
         _preencher_poligono(fb, pol.vertices)
     _desenhar_contorno_poligono(fb, pol)

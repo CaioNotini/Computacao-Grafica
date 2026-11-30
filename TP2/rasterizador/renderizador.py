@@ -17,6 +17,7 @@ TECNICAS = ("sem_aa", "ssaa", "area")
 
 @dataclass
 class ConfigRender:
+    """Parametros de uma renderizacao: resolucao, tecnica e seus ajustes."""
     largura: int = 800
     altura: int = 600
     tecnica: str = "sem_aa"      # "sem_aa" | "ssaa" | "area"

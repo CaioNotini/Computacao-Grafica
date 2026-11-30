@@ -5,5 +5,8 @@ dist/
 *.spec.bak
 .pytest_cache/
 TP2/saida/tmp/
+TP2/saida/*.png
+TP2/saida/comparacao*/
+TP2/cenas/cena_ui.json
 plano.md
 claude.md

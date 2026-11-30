@@ -12,6 +12,9 @@ import pygame
 
 
 class Framebuffer:
+    """Buffer de cobertura em [0, 1] por pixel, com composicao "over" e
+    exportacao para PNG em tons de cinza."""
+
     def __init__(self, largura: int, altura: int):
         if largura <= 0 or altura <= 0:
             raise ValueError("largura e altura devem ser positivas")
@@ -20,9 +23,11 @@ class Framebuffer:
         self.cobertura = np.zeros((altura, largura), dtype=np.float32)
 
     def limpar(self) -> None:
+        """Zera a cobertura (volta ao fundo vazio)."""
         self.cobertura.fill(0.0)
 
     def dentro(self, i: int, j: int) -> bool:
+        """Verdadeiro se (coluna i, linha j) esta dentro da imagem."""
         return 0 <= i < self.largura and 0 <= j < self.altura
 
     def depositar(self, i: int, j: int, a: float) -> None:

@@ -15,6 +15,8 @@ from .primitivas import Circunferencia, Poligono, Reta, primitiva_de_dict
 
 @dataclass
 class Cena:
+    """Conjunto de primitivas descritas num espaco de referencia
+    (largura_ref x altura_ref)."""
     largura_ref: int
     altura_ref: int
     primitivas: list = field(default_factory=list)
@@ -30,6 +32,7 @@ class Cena:
         return Cena(largura, altura, escaladas)
 
     def para_dict(self) -> dict:
+        """Serializa a cena (referencia + primitivas) para dicionario."""
         return {
             "largura_ref": self.largura_ref,
             "altura_ref": self.altura_ref,
@@ -38,10 +41,12 @@ class Cena:
 
     @classmethod
     def de_dict(cls, d: dict) -> "Cena":
+        """Reconstroi a cena a partir do dicionario de para_dict."""
         primitivas = [primitiva_de_dict(p) for p in d["primitivas"]]
         return cls(d["largura_ref"], d["altura_ref"], primitivas)
 
     def salvar_json(self, caminho: str) -> None:
+        """Grava a cena em JSON, criando diretorios intermediarios."""
         diretorio = os.path.dirname(caminho)
         if diretorio:
             os.makedirs(diretorio, exist_ok=True)
@@ -50,6 +55,7 @@ class Cena:
 
     @classmethod
     def carregar_json(cls, caminho: str) -> "Cena":
+        """Le uma cena de um arquivo JSON."""
         with open(caminho, "r", encoding="utf-8") as f:
             return cls.de_dict(json.load(f))
 

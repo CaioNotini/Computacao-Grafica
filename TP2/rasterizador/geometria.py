@@ -65,6 +65,22 @@ def regiao_disco(p, centro, raio, largura):
     return d <= raio + largura / 2.0
 
 
+def distancia_com_sinal_poligono(p, vertices):
+    """Distancia com sinal ao contorno do poligono: negativa dentro, positiva
+    fora (vetorizada). Usa a menor distancia as arestas e o teste par-impar
+    para o sinal."""
+    p = np.asarray(p, dtype=float)
+    n = len(vertices)
+    dmin = None
+    for k in range(n):
+        a = vertices[k]
+        b = vertices[(k + 1) % n]
+        d = distancia_ponto_segmento(p, a, b)
+        dmin = d if dmin is None else np.minimum(dmin, d)
+    dentro = ponto_em_poligono(p, vertices)
+    return np.where(dentro, -dmin, dmin)
+
+
 def regiao_contorno_poligono(p, vertices, largura):
     """Uniao das capsulas de cada aresta do poligono (fechamento implicito)."""
     p = np.asarray(p, dtype=float)

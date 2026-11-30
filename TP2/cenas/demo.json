@@ -1,0 +1,95 @@
+{
+  "largura_ref": 400,
+  "altura_ref": 300,
+  "primitivas": [
+    {
+      "tipo": "reta",
+      "x1": 20,
+      "y1": 250,
+      "x2": 380,
+      "y2": 250,
+      "largura": 2.0
+    },
+    {
+      "tipo": "poligono",
+      "vertices": [
+        [
+          120,
+          150
+        ],
+        [
+          280,
+          150
+        ],
+        [
+          280,
+          250
+        ],
+        [
+          120,
+          250
+        ]
+      ],
+      "largura": 2.0,
+      "preenchido": true
+    },
+    {
+      "tipo": "poligono",
+      "vertices": [
+        [
+          110,
+          150
+        ],
+        [
+          290,
+          150
+        ],
+        [
+          200,
+          80
+        ]
+      ],
+      "largura": 2.0,
+      "preenchido": true
+    },
+    {
+      "tipo": "poligono",
+      "vertices": [
+        [
+          185,
+          190
+        ],
+        [
+          215,
+          190
+        ],
+        [
+          215,
+          250
+        ],
+        [
+          185,
+          250
+        ]
+      ],
+      "largura": 2.0,
+      "preenchido": false
+    },
+    {
+      "tipo": "circunferencia",
+      "cx": 150,
+      "cy": 185,
+      "raio": 15,
+      "largura": 2.0,
+      "preenchida": false
+    },
+    {
+      "tipo": "circunferencia",
+      "cx": 330,
+      "cy": 60,
+      "raio": 28,
+      "largura": 2.0,
+      "preenchida": true
+    }
+  ]
+}

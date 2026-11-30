@@ -1,11 +1,23 @@
 """Ponto de entrada do TP2.
 
-Sem argumentos, abre a interface grafica (Fase 8, ainda nao implementada).
+Sem argumentos, abre a interface grafica.
 Com argumentos, executa a linha de comando: `renderizar` grava um PNG de uma
 cena e `comparar` gera imagens comparativas, recortes, paineis e tempos.csv.
 """
 import argparse
+import os
+import shutil
 import sys
+
+
+def preparar_ambiente() -> None:
+    """No executavel, trabalha na pasta do .exe e copia cenas/ na primeira vez."""
+    if not getattr(sys, "frozen", False):
+        return
+    os.chdir(os.path.dirname(os.path.abspath(sys.executable)))
+    origem = os.path.join(getattr(sys, "_MEIPASS", ""), "cenas")
+    if os.path.isdir(origem) and not os.path.isdir("cenas"):
+        shutil.copytree(origem, "cenas")
 
 
 def _par_resolucao(texto: str):
@@ -81,6 +93,7 @@ def _cmd_comparar(args) -> int:
 
 
 def main(argv: list[str]) -> int:
+    preparar_ambiente()
     parser = construir_parser()
     args = parser.parse_args(argv)
 

@@ -1,10 +1,8 @@
-"""Aplicacao Pygame do TP2 (etapa 8b: composicao da cena com o mouse).
+"""Aplicacao Pygame do TP2.
 
-Alem da estrutura visual da 8a, permite montar a cena com o mouse (retas,
-circulos e poligonos, preenchidos ou nao), com pre-visualizacao de construcao,
-barra superior funcional (Demo, Estresse, Abrir, Salvar, Desfazer, Limpar) e
-re-renderizacao em Sem AA a cada mudanca. Tecnica, resolucao e exportacao ainda
-nao sao funcionais (etapa 8c).
+Permite montar a cena com o mouse (retas, circulos e poligonos), escolher a
+tecnica de rasterizacao, a resolucao e os parametros de antialiasing, comparar
+Sem AA, SSAA e amostragem por area, usar a lupa e exportar PNG.
 """
 import math
 import os
@@ -322,6 +320,10 @@ class App:
 
     def _exportar_comparacao(self):
         from rasterizador.comparacao import comparar
+        self._mostrar_renderizando = True
+        self.desenhar()
+        pygame.display.flip()
+        self._mostrar_renderizando = False
         try:
             w, h = self.res_render
             saida = os.path.join("saida", f"comparacao_{self.nome_cena}")
@@ -645,6 +647,8 @@ class App:
         self._rotulo("RESOLUÇÃO", x, 516)
         self.chips_resolucao.desenhar(self.tela, self.fontes, mouse)
 
+        self.btn_exportar.texto = (
+            "Exportar comparação" if self._modo_comparacao() else "Exportar PNG")
         self.btn_exportar.desenhar(self.tela, self.fontes, mouse)
 
     def _desenhar_parametros(self, x, mouse):
@@ -690,6 +694,12 @@ class App:
         pygame.draw.line(self.tela, Paleta.divisor, (LARG_PAINEL, y), (LARGURA_JANELA, y))
         if self._mostrar_renderizando:
             texto = "Renderizando…"
+        elif self._modo_comparacao() and self._cmp:
+            w, h = self.res_render
+            tempos = " · ".join(
+                f"{item['nome']} {item['tempo'] * 1000:.0f} ms" for item in self._cmp)
+            texto = (f"Comparar · {w} × {h} · "
+                     f"{len(self.cena.primitivas)} primitivas · {tempos}")
         else:
             w, h = self.res_render
             param = self._param_status()
@@ -712,6 +722,8 @@ class App:
         return ""
 
     def _dica(self):
+        if self._modo_comparacao():
+            return "Segure o botão direito para a lupa"
         modo = self.seg_desenho.selecionado
         n = len(self.construcao)
         if modo == 0:

@@ -56,24 +56,35 @@ class Cena:
 
 def cena_demo() -> Cena:
     """Composicao simples (uma casa com sol) feita de retas, circulos e
-    poligonos preenchidos e vazados, para a capa do relatorio."""
+    poligonos, para a capa do relatorio. Nenhum detalhe fica dentro de uma
+    forma preenchida: o corpo da casa e a janela sao so contorno, para que
+    porta, janela e os raios do sol continuem visiveis com tinta preta."""
     primitivas = [
         # Chao
         Reta(20, 250, 380, 250, largura=2.0),
-        # Corpo da casa (quadrado preenchido)
+        # Corpo da casa (so contorno)
         Poligono([(120, 150), (280, 150), (280, 250), (120, 250)],
-                 largura=2.0, preenchido=True),
+                 largura=2.0, preenchido=False),
         # Telhado (triangulo preenchido)
         Poligono([(110, 150), (290, 150), (200, 80)],
                  largura=2.0, preenchido=True),
-        # Porta (retangulo vazado)
+        # Porta (preenchida)
         Poligono([(185, 190), (215, 190), (215, 250), (185, 250)],
-                 largura=2.0, preenchido=False),
-        # Janela (circulo vazado)
-        Circunferencia(150, 185, 15, largura=2.0, preenchida=False),
+                 largura=2.0, preenchido=True),
+        # Janela (circulo so contorno)
+        Circunferencia(160, 190, 18, largura=2.0, preenchida=False),
         # Sol (circulo preenchido)
-        Circunferencia(330, 60, 28, largura=2.0, preenchida=True),
+        Circunferencia(330, 60, 24, largura=2.0, preenchida=True),
     ]
+    # Raios do sol (retas saindo do disco)
+    scx, scy, r_int, r_ext = 330.0, 60.0, 30.0, 44.0
+    for k in range(8):
+        ang = 2.0 * math.pi * k / 8.0
+        primitivas.append(
+            Reta(scx + r_int * math.cos(ang), scy + r_int * math.sin(ang),
+                 scx + r_ext * math.cos(ang), scy + r_ext * math.sin(ang),
+                 largura=2.0)
+        )
     return Cena(400, 300, primitivas)
 
 

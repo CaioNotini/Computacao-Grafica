@@ -30,19 +30,19 @@ def test_reta_diagonal_45_acende_pixels_k_k():
     assert acesos == {(k, k) for k in range(11)}
 
 
-def test_reta_simetrica_nos_dois_sentidos():
-    # Varias inclinacoes cobrindo os 8 octantes.
-    casos = [
-        (1.5, 1.5, 12.5, 6.5),
-        (1.5, 1.5, 6.5, 12.5),
-        (12.5, 1.5, 1.5, 6.5),
-        (1.5, 12.5, 12.5, 1.5),
+def test_reta_simetrica_nos_8_octantes():
+    # Um destino em cada octante a partir do mesmo centro.
+    cx, cy = 12.5, 12.5
+    direcoes = [
+        (10, 4), (4, 10), (-4, 10), (-10, 4),
+        (-10, -4), (-4, -10), (4, -10), (10, -4),
     ]
-    for (x1, y1, x2, y2) in casos:
-        fb_ida = Framebuffer(20, 20)
-        fb_volta = Framebuffer(20, 20)
-        desenhar_reta(fb_ida, Reta(x1, y1, x2, y2, largura=1.0))
-        desenhar_reta(fb_volta, Reta(x2, y2, x1, y1, largura=1.0))
+    for (dx, dy) in direcoes:
+        x2, y2 = cx + dx, cy + dy
+        fb_ida = Framebuffer(30, 30)
+        fb_volta = Framebuffer(30, 30)
+        desenhar_reta(fb_ida, Reta(cx, cy, x2, y2, largura=1.0))
+        desenhar_reta(fb_volta, Reta(x2, y2, cx, cy, largura=1.0))
         assert _pixels_acesos(fb_ida) == _pixels_acesos(fb_volta)
 
 

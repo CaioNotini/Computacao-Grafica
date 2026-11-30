@@ -36,6 +36,9 @@ ALTURA_STATUS = 32
 MARGEM_PAINEL = 24
 FOLGA_IMAGEM = 48
 RAIO_FECHAR = 12  # distancia em tela para fechar o poligono no primeiro vertice
+LUPA_TAM = 224    # lado da lupa em pixels de tela (modo unico)
+LUPA_CMP = 144    # lado da lupa no modo comparacao
+LUPA_ZOOM = 8
 
 TECNICAS = ("Sem AA", "SSAA", "Área")
 MODOS_DESENHO = ("Reta", "Círculo", "Polígono")
@@ -65,6 +68,11 @@ class App:
         self.renders = 0
         self._versao_cena = 0
         self._mostrar_renderizando = False
+        self.lupa_ativa = False
+        self.lupa_pos = (0, 0)
+        self._cmp = None            # resultados do modo comparacao
+        self._cmp_assin = None
+        self._cards_geo = []
 
         self._montar_widgets()
         self._renderizar_cena()
@@ -262,7 +270,12 @@ class App:
         acoes[texto]()
 
     # --------------------------------------------------------- render e export
+    def _modo_comparacao(self):
+        return self.seg_modo.selecionado == 1
+
     def _talvez_renderizar(self):
+        if self._modo_comparacao():
+            return self._talvez_render_comparacao()
         estado = (self._versao_cena, self._assinatura_config())
         if estado == self._estado_render:
             return False
@@ -307,6 +320,162 @@ class App:
         except Exception as erro:  # pragma: no cover - caminho de erro raro
             self.toast = Toast(f"Falha ao exportar: {erro}", "erro")
 
+    def _exportar_comparacao(self):
+        from rasterizador.comparacao import comparar
+        try:
+            w, h = self.res_render
+            saida = os.path.join("saida", f"comparacao_{self.nome_cena}")
+            comparar(self.cena, [(w, h)], fatores=[2, 4, 8],
+                     padroes=["regular", "rgss"], filtros=["caixa", "conico"],
+                     saida_dir=saida)
+            self.toast = Toast(f"Comparação gerada em {saida}", "sucesso")
+        except Exception as erro:  # pragma: no cover - caminho de erro raro
+            self.toast = Toast(f"Falha na comparação: {erro}", "erro")
+
+    # ------------------------------------------------------- modo comparacao
+    def _talvez_render_comparacao(self):
+        c = self._config_atual()
+        assin = (self._versao_cena, c.largura, c.altura, c.fator, c.padrao, c.filtro)
+        if self._cmp is not None and assin == self._cmp_assin:
+            return False
+        self._mostrar_renderizando = True
+        self.desenhar()
+        pygame.display.flip()
+        self._mostrar_renderizando = False
+        self.res_render = (c.largura, c.altura)
+        configs = [
+            ("Sem AA", "", ConfigRender(c.largura, c.altura, tecnica="sem_aa")),
+            ("SSAA", f"{c.fator}× {PADROES[self.chips_padrao.selecionado]}",
+             ConfigRender(c.largura, c.altura, tecnica="ssaa", fator=c.fator,
+                          padrao=c.padrao)),
+            ("Área", FILTROS[self.chips_filtro.selecionado],
+             ConfigRender(c.largura, c.altura, tecnica="area", filtro=c.filtro)),
+        ]
+        resultados = []
+        for nome, param, cfg in configs:
+            fb, tempo = renderizar(self.cena, cfg)
+            self.renders += 1
+            resultados.append(dict(nome=nome, param=param, fb=fb, tempo=tempo,
+                                   superficie=self._superficie_de_fb(fb)))
+        self._cmp = resultados
+        self._cmp_assin = assin
+        return True
+
+    def _geometria_cards(self):
+        area = self._area_trabalho()
+        outer, gap, n = 24, 24, 3
+        card_w = int((area.width - 2 * outer - (n - 1) * gap) / n)
+        card_h = area.height - 2 * outer
+        pad, header, footer = 16, 48, 32
+        ia_w, ia_h = card_w - 2 * pad, card_h - pad - header - footer
+        w, h = self.res_render
+        if w <= ia_w and h <= ia_h:
+            escala = max(1, min(ia_w // w, ia_h // h))
+        else:
+            escala = min(ia_w / w, ia_h / h)
+        img_w, img_h = int(w * escala), int(h * escala)
+        geos = []
+        for i in range(n):
+            cx = area.x + outer + i * (card_w + gap)
+            card_rect = pygame.Rect(cx, area.y + outer, card_w, card_h)
+            ix = cx + (card_w - img_w) // 2
+            iy = card_rect.y + pad + header
+            geos.append((card_rect, pygame.Rect(ix, iy, img_w, img_h), escala))
+        return geos
+
+    def _desenhar_comparacao(self, mouse):
+        area = self._area_trabalho()
+        pygame.draw.rect(self.tela, Paleta.fundo_trabalho, area)
+        if self._cmp is None:
+            return
+        self._cards_geo = []
+        t_sem = self._cmp[0]["tempo"] or 1e-9
+        for item, (card, img_rect, _esc) in zip(self._cmp, self._geometria_cards()):
+            pygame.draw.rect(self.tela, Paleta.superficie, card, border_radius=12)
+            pygame.draw.rect(self.tela, Paleta.divisor, card, width=1, border_radius=12)
+            self.tela.blit(self.fontes["controle_negrito"].render(
+                item["nome"], True, Paleta.texto), (card.x + 16, card.y + 16))
+            if item["param"]:
+                self.tela.blit(self.fontes["valor"].render(
+                    item["param"], True, Paleta.texto_secundario),
+                    (card.x + 16, card.y + 38))
+            img = pygame.transform.scale(item["superficie"],
+                                         (img_rect.width, img_rect.height))
+            self.tela.blit(img, img_rect.topleft)
+            pygame.draw.rect(self.tela, Paleta.divisor, img_rect.inflate(2, 2), width=1)
+            ms = self.fontes["controle_negrito"].render(
+                f"{item['tempo'] * 1000:.0f} ms", True, Paleta.destaque)
+            self.tela.blit(ms, (card.x + 16, card.bottom - 30))
+            razao = item["tempo"] / t_sem
+            self.tela.blit(self.fontes["valor"].render(
+                f"· {razao:.0f}× o Sem AA", True, Paleta.texto_secundario),
+                (card.x + 16 + ms.get_width() + 8, card.bottom - 28))
+            self._cards_geo.append(dict(img=img_rect, fb=item["fb"],
+                                        superficie=item["superficie"]))
+
+    # ------------------------------------------------------------------ lupa
+    @staticmethod
+    def _regiao_fonte(fw, fh, cx, cy, lado):
+        """Canto superior esquerdo da regiao de origem da lupa, recortada para
+        nunca sair da imagem (fw x fh)."""
+        lado = max(1, min(lado, fw, fh))
+        i0 = max(0, min(int(cx) - lado // 2, fw - lado))
+        j0 = max(0, min(int(cy) - lado // 2, fh - lado))
+        return i0, j0, lado
+
+    def _blit_lupa(self, fb, superficie_fb, centro_px, ancora, tam):
+        i0, j0, lado = self._regiao_fonte(fb.largura, fb.altura,
+                                          centro_px[0], centro_px[1], tam // LUPA_ZOOM)
+        tam_real = lado * LUPA_ZOOM
+        recorte = superficie_fb.subsurface(pygame.Rect(i0, j0, lado, lado))
+        amp = pygame.transform.scale(recorte, (tam_real, tam_real))
+        grade = pygame.Surface((tam_real, tam_real), pygame.SRCALPHA)
+        for k in range(lado + 1):
+            p = k * LUPA_ZOOM
+            pygame.draw.line(grade, (255, 255, 255, 40), (p, 0), (p, tam_real))
+            pygame.draw.line(grade, (255, 255, 255, 40), (0, p), (tam_real, p))
+        amp.blit(grade, (0, 0))
+
+        area = self._area_trabalho()
+        lx = ancora[0] + 16
+        ly = ancora[1] - tam_real - 16
+        if lx + tam_real > area.right:
+            lx = ancora[0] - tam_real - 16
+        if ly < area.top:
+            ly = ancora[1] + 16
+        lx = max(area.left, min(lx, area.right - tam_real))
+        ly = max(area.top, min(ly, area.bottom - tam_real))
+        for desloc, alfa in ((6, 18), (10, 10), (14, 5)):
+            sombra = pygame.Surface((tam_real, tam_real), pygame.SRCALPHA)
+            sombra.fill((0, 0, 0, alfa))
+            self.tela.blit(sombra, (lx, ly + desloc))
+        self.tela.blit(amp, (lx, ly))
+        pygame.draw.rect(self.tela, Paleta.destaque,
+                         pygame.Rect(lx, ly, tam_real, tam_real), width=2,
+                         border_radius=12)
+
+    def _desenhar_lupa(self, mouse):
+        if self._modo_comparacao():
+            self._lupa_comparacao(mouse)
+            return
+        escala, ix, iy, img_w, img_h = self._geo
+        if not (ix <= mouse[0] < ix + img_w and iy <= mouse[1] < iy + img_h):
+            return
+        centro = ((mouse[0] - ix) / escala, (mouse[1] - iy) / escala)
+        self._blit_lupa(self.fb, self.superficie_cena, centro, mouse, LUPA_TAM)
+
+    def _lupa_comparacao(self, mouse):
+        alvo = next((c for c in self._cards_geo if c["img"].collidepoint(mouse)), None)
+        if alvo is None:
+            return
+        u = (mouse[0] - alvo["img"].x) / alvo["img"].width
+        v = (mouse[1] - alvo["img"].y) / alvo["img"].height
+        for c in self._cards_geo:
+            centro = (c["fb"].largura * u, c["fb"].altura * v)
+            ancora = (c["img"].x + u * c["img"].width,
+                      c["img"].y + v * c["img"].height)
+            self._blit_lupa(c["fb"], c["superficie"], centro, ancora, LUPA_CMP)
+
     # ------------------------------------------------------------- loop
     def executar(self):
         while self.rodando:
@@ -324,25 +493,39 @@ class App:
             self.rodando = False
         elif evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
             self._clique(evento.pos)
+        elif evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 3:
+            self.lupa_ativa = True
+            self.lupa_pos = evento.pos
+        elif evento.type == pygame.MOUSEBUTTONUP and evento.button == 3:
+            self.lupa_ativa = False
         elif evento.type == pygame.MOUSEBUTTONUP and evento.button == 1:
             self.slider_espessura.arrastando = False
             for b in self.botoes_topo:
                 b.pressionado = False
         elif evento.type == pygame.MOUSEMOTION:
             self.slider_espessura.arrastar(evento.pos)
-            dentro = self._tela_para_cena(evento.pos) is not None
+            if self.lupa_ativa:
+                self.lupa_pos = evento.pos
+            dentro = (not self._modo_comparacao() and
+                      self._tela_para_cena(evento.pos) is not None)
             pygame.mouse.set_cursor(
                 pygame.SYSTEM_CURSOR_CROSSHAIR if dentro else pygame.SYSTEM_CURSOR_ARROW)
 
     def _clique(self, pos):
-        if self.seg_desenho.clicou(pos):
+        if self.seg_modo.clicou(pos):
             return
-        if self.seg_tecnica.clicou(pos) or self.seg_modo.clicou(pos):
+        comparacao = self._modo_comparacao()
+        if not comparacao and self.seg_desenho.clicou(pos):
+            return
+        if self.seg_tecnica.clicou(pos):
             return
         modo = self.seg_desenho.selecionado
-        if modo in (1, 2) and self.chk_preenchido.clicou(pos, self.fontes):
+        if not comparacao and modo in (1, 2) and \
+                self.chk_preenchido.clicou(pos, self.fontes):
             return
-        if self.slider_espessura.clicou(pos) or self.chips_resolucao.clicou(pos):
+        if not comparacao and self.slider_espessura.clicou(pos):
+            return
+        if self.chips_resolucao.clicou(pos):
             return
         tecnica = self._tecnica_atual()
         if tecnica == 1 and (self.chips_fator.clicou(pos) or
@@ -350,18 +533,20 @@ class App:
             return
         if tecnica == 2 and self.chips_filtro.clicou(pos):
             return
-        if modo == 2 and self.btn_fechar.habilitado and self.btn_fechar.clicou(pos):
+        if not comparacao and modo == 2 and self.btn_fechar.habilitado and \
+                self.btn_fechar.clicou(pos):
             self._fechar_poligono()
             return
         if self.btn_exportar.clicou(pos):
-            self._exportar_png()
+            self._exportar_comparacao() if comparacao else self._exportar_png()
             return
         for b in self.botoes_topo:
             if b.clicou(pos):
                 b.pressionado = True
                 self._acao_topo(b.texto)
                 return
-        self._clique_imagem(pos)
+        if not comparacao:
+            self._clique_imagem(pos)
 
     def _clique_imagem(self, pos):
         pt = self._tela_para_cena(pos)
@@ -409,11 +594,16 @@ class App:
         if mouse is None:
             mouse = pygame.mouse.get_pos()
         self.tela.fill(Paleta.superficie)
-        self._desenhar_area_trabalho()
-        self._desenhar_previa(mouse)
+        if self._modo_comparacao():
+            self._desenhar_comparacao(mouse)
+        else:
+            self._desenhar_area_trabalho()
+            self._desenhar_previa(mouse)
         self._desenhar_painel(mouse)
         self._desenhar_barra_topo(mouse)
         self._desenhar_barra_status()
+        if self.lupa_ativa:
+            self._desenhar_lupa(mouse)
         if self.toast is not None:
             self.toast.desenhar(self.tela, self.fontes,
                                 LARGURA_JANELA - 16, ALTURA_JANELA - ALTURA_STATUS - 16)
@@ -439,6 +629,12 @@ class App:
         self.btn_fechar.habilitado = (modo == 2 and len(self.construcao) >= 3)
         if modo == 2:
             self.btn_fechar.desenhar(self.tela, self.fontes, mouse)
+        if self._modo_comparacao():
+            # desenho desabilitado: esmaece a secao DESENHAR
+            veu = pygame.Surface((LARG_PAINEL - 2 * MARGEM_PAINEL, 180),
+                                 pygame.SRCALPHA)
+            veu.fill((*Paleta.superficie, 170))
+            self.tela.blit(veu, (x, 78))
 
         self._rotulo("TÉCNICA", x, 274)
         self.seg_tecnica.desenhar(self.tela, self.fontes, mouse)

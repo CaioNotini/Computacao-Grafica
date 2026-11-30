@@ -129,6 +129,61 @@ def test_chips_de_fator_cabem_em_uma_linha():
     pygame.quit()
 
 
+def test_regiao_da_lupa_recortada_nas_bordas():
+    fw, fh, lado = 200, 150, 28
+    # centro no meio: regiao inteira dentro
+    i0, j0, l = App._regiao_fonte(fw, fh, 100, 75, lado)
+    assert l == 28 and 0 <= i0 <= fw - l and 0 <= j0 <= fh - l
+    # canto superior esquerdo: nao passa de 0
+    i0, j0, l = App._regiao_fonte(fw, fh, 0, 0, lado)
+    assert i0 == 0 and j0 == 0
+    # canto inferior direito: nao passa do limite
+    i0, j0, l = App._regiao_fonte(fw, fh, fw, fh, lado)
+    assert i0 == fw - l and j0 == fh - l
+    pygame.quit()
+
+
+def test_cards_da_comparacao_usam_a_mesma_escala():
+    app = App()
+    app.seg_modo.selecionado = 1
+    geos = app._geometria_cards()
+    escalas = {g[2] for g in geos}
+    tamanhos = {(g[1].width, g[1].height) for g in geos}
+    assert len(escalas) == 1  # mesma escala nos tres
+    assert len(tamanhos) == 1  # mesmas dimensoes de imagem
+    pygame.quit()
+
+
+def test_comparacao_bloqueia_desenho_na_cena():
+    app = App()
+    app._limpar()
+    app.seg_desenho.selecionado = 0
+    app.seg_modo.selecionado = 1  # modo comparacao
+    n = len(app.cena.primitivas)
+    # clique na area da imagem nao deve compor nada
+    app._clique((700, 400))
+    app._clique((800, 450))
+    assert len(app.cena.primitivas) == n
+    pygame.quit()
+
+
+def test_voltar_para_unica_restaura_estado():
+    app = App()
+    app.seg_tecnica.selecionado = 1
+    app.chips_fator.selecionado = 3
+    app.chips_padrao.selecionado = 2
+    app.seg_desenho.selecionado = 2
+    antes = (app.seg_tecnica.selecionado, app.chips_fator.selecionado,
+             app.chips_padrao.selecionado, app.seg_desenho.selecionado)
+    app.seg_modo.selecionado = 1
+    app._talvez_renderizar()  # renderiza a comparacao
+    app.seg_modo.selecionado = 0
+    depois = (app.seg_tecnica.selecionado, app.chips_fator.selecionado,
+              app.chips_padrao.selecionado, app.seg_desenho.selecionado)
+    assert antes == depois
+    pygame.quit()
+
+
 def test_exibicao_reduz_quando_nao_cabe():
     app = App()
     app.res_render = (1600, 1200)

@@ -89,8 +89,9 @@ def main(argv: list[str]) -> int:
     if args.comando == "comparar":
         return _cmd_comparar(args)
 
-    # Sem subcomando a UI ainda nao existe, entao mostramos a ajuda.
-    parser.print_help()
+    # Sem subcomando, abre a interface grafica.
+    from ui.app import main as abrir_ui
+    abrir_ui()
     return 0
 
 

@@ -1,15 +1,19 @@
-"""Aplicacao Pygame do TP2 (estrutura visual, etapa 8a).
+"""Aplicacao Pygame do TP2 (etapa 8b: composicao da cena com o mouse).
 
-Monta a janela 1280x720 com painel lateral, barra superior, area de trabalho e
-barra de status, com todos os componentes da secao 7 do docs/INTERFACE.md. A
-cena demo e renderizada uma vez (Sem AA) e exibida com escala inteira, borda,
-sombra e legenda. Nesta etapa os controles reagem visualmente (hover, selecao e
-parametros contextuais), mas ainda nao alteram a cena nem o render.
+Alem da estrutura visual da 8a, permite montar a cena com o mouse (retas,
+circulos e poligonos, preenchidos ou nao), com pre-visualizacao de construcao,
+barra superior funcional (Demo, Estresse, Abrir, Salvar, Desfazer, Limpar) e
+re-renderizacao em Sem AA a cada mudanca. Tecnica, resolucao e exportacao ainda
+nao sao funcionais (etapa 8c).
 """
+import math
+import os
+
 import numpy as np
 import pygame
 
-from rasterizador.cena import cena_demo
+from rasterizador.cena import Cena, cena_demo, cena_estresse
+from rasterizador.primitivas import Circunferencia, Poligono, Reta
 from rasterizador.renderizador import ConfigRender, renderizar
 from .widgets import (
     Botao,
@@ -31,6 +35,7 @@ ALTURA_TOPO = 48
 ALTURA_STATUS = 32
 MARGEM_PAINEL = 24
 FOLGA_IMAGEM = 48
+RAIO_FECHAR = 12  # distancia em tela para fechar o poligono no primeiro vertice
 
 TECNICAS = ("Sem AA", "SSAA", "Área")
 MODOS_DESENHO = ("Reta", "Círculo", "Polígono")
@@ -39,6 +44,8 @@ PADROES = ("Regular", "Jitter", "RGSS")
 FILTROS = ("Caixa", "Cônico")
 RESOLUCOES = ("200×150", "400×300", "800×600", "1600×1200")
 _RES_VALOR = ((200, 150), (400, 300), (800, 600), (1600, 1200))
+
+CAMINHO_CENA_UI = os.path.join("cenas", "cena_ui.json")
 
 
 class App:
@@ -50,12 +57,14 @@ class App:
         self.fontes = criar_fontes()
         self.rodando = True
 
+        self.res_sel = 0  # 200×150
         self.cena = cena_demo()
-        self.res_sel = 1  # 400×300
+        self.construcao = []  # vertices em coordenadas de cena da primitiva atual
         self.toast = None
 
         self._montar_widgets()
         self._renderizar_cena()
+        self._calcular_geometria_imagem()
 
     # ------------------------------------------------------------------ setup
     def _montar_widgets(self):
@@ -69,7 +78,6 @@ class App:
 
         self.seg_tecnica = SegmentedControl((x, 294, larg, 40), TECNICAS, 0)
 
-        # parametros contextuais (posicionados em _desenhar_parametros)
         fonte = self.fontes["controle"]
         self.chips_fator = GrupoChips(x, 390, larg, FATORES, fonte, 2,
                                       altura=32, pad=10)
@@ -77,14 +85,12 @@ class App:
                                        altura=32, pad=10)
         self.chips_filtro = GrupoChips(x, 390, larg, FILTROS, fonte, 1,
                                        altura=32, pad=10)
-
         self.chips_resolucao = GrupoChips(x, 536, larg, RESOLUCOES, fonte,
                                           self.res_sel, altura=32, pad=10)
 
         self.btn_exportar = BotaoPrincipal(
             (x, ALTURA_JANELA - MARGEM_PAINEL - 44, larg, 44), "Exportar PNG")
 
-        # barra superior
         bx = LARG_PAINEL + 16
         self.botoes_topo = []
         for rot in ("Demo", "Estresse", "Abrir", "Salvar"):
@@ -109,17 +115,117 @@ class App:
         self.res_render = (largura, altura)
         self.superficie_cena = self._superficie_de_fb(fb)
 
+    def _calcular_geometria_imagem(self):
+        area = self._area_trabalho()
+        w, h = self.res_render
+        disp_w = area.width - 2 * FOLGA_IMAGEM
+        disp_h = area.height - 2 * FOLGA_IMAGEM
+        escala = max(1, min(disp_w // w, disp_h // h))
+        img_w, img_h = w * escala, h * escala
+        ix = area.x + (area.width - img_w) // 2
+        iy = area.y + (area.height - 24 - img_h) // 2
+        self._geo = (escala, ix, iy, img_w, img_h)
+
+    @staticmethod
+    def _area_trabalho():
+        return pygame.Rect(LARG_PAINEL, ALTURA_TOPO,
+                           LARGURA_JANELA - LARG_PAINEL,
+                           ALTURA_JANELA - ALTURA_TOPO - ALTURA_STATUS)
+
     @staticmethod
     def _superficie_de_fb(fb):
         cinza = fb.para_cinza()
         rgb = np.repeat(cinza[:, :, np.newaxis], 3, axis=2)
         return pygame.surfarray.make_surface(np.transpose(rgb, (1, 0, 2)))
 
-    # ------------------------------------------------------------------ estado
+    # --------------------------------------------------------- conversoes
+    def _escala_cena(self):
+        """Fator e deslocamento de Cena.escalar para a resolucao atual."""
+        W, H = self.res_render
+        lw, lh = self.cena.largura_ref, self.cena.altura_ref
+        s = min(W / lw, H / lh)
+        return s, (W - lw * s) / 2.0, (H - lh * s) / 2.0
+
+    def _tela_para_cena(self, pos):
+        """Converte pixel da tela para coordenada de cena (float), ou None se
+        o clique estiver fora da imagem exibida."""
+        escala, ix, iy, img_w, img_h = self._geo
+        sx, sy = pos
+        if not (ix <= sx < ix + img_w and iy <= sy < iy + img_h):
+            return None
+        rx = (sx - ix) / escala
+        ry = (sy - iy) / escala
+        s, ox, oy = self._escala_cena()
+        return ((rx - ox) / s, (ry - oy) / s)
+
+    def _cena_para_tela(self, pt):
+        escala, ix, iy, _, _ = self._geo
+        s, ox, oy = self._escala_cena()
+        rx = pt[0] * s + ox
+        ry = pt[1] * s + oy
+        return (rx * escala + ix, ry * escala + iy)
+
+    # ------------------------------------------------------------- estado
     def _tecnica_atual(self):
         return self.seg_tecnica.selecionado
 
-    # ------------------------------------------------------------------ loop
+    def _espessura(self):
+        return float(self.slider_espessura.valor)
+
+    def _nova_cena_vazia(self):
+        w, h = self.res_render
+        return Cena(w, h, [])
+
+    def _adicionar(self, primitiva):
+        self.cena.primitivas.append(primitiva)
+        self.construcao = []
+        self._renderizar_cena()
+
+    def _fechar_poligono(self):
+        if len(self.construcao) >= 3:
+            self._adicionar(Poligono(list(self.construcao), self._espessura(),
+                                     self.chk_preenchido.marcada))
+
+    def _desfazer(self):
+        if self.construcao:
+            self.construcao = []
+        elif self.cena.primitivas:
+            self.cena.primitivas.pop()
+            self._renderizar_cena()
+
+    def _limpar(self):
+        self.cena = self._nova_cena_vazia()
+        self.construcao = []
+        self._renderizar_cena()
+
+    def _carregar(self, cena):
+        self.cena = cena
+        self.construcao = []
+        self._renderizar_cena()
+
+    def _abrir(self):
+        if os.path.exists(CAMINHO_CENA_UI):
+            self._carregar(Cena.carregar_json(CAMINHO_CENA_UI))
+            self.toast = Toast(f"Cena aberta de {CAMINHO_CENA_UI}", "sucesso")
+        else:
+            self.toast = Toast(f"Nenhuma cena em {CAMINHO_CENA_UI}", "erro")
+
+    def _salvar(self):
+        self.cena.salvar_json(CAMINHO_CENA_UI)
+        self.toast = Toast(f"Cena salva em {CAMINHO_CENA_UI}", "sucesso")
+
+    def _acao_topo(self, texto):
+        acoes = {
+            "Demo": lambda: self._carregar(cena_demo()),
+            "Estresse": lambda: self._carregar(cena_estresse()),
+            "Abrir": self._abrir,
+            "Salvar": self._salvar,
+            "Desfazer": self._desfazer,
+            "Limpar": self._limpar,
+        }
+        acoes[texto]()
+
+    # ------------------------------------------------------------- loop
     def executar(self):
         while self.rodando:
             dt = self.relogio.tick(60) / 1000.0
@@ -141,24 +247,67 @@ class App:
                 b.pressionado = False
         elif evento.type == pygame.MOUSEMOTION:
             self.slider_espessura.arrastar(evento.pos)
+            dentro = self._tela_para_cena(evento.pos) is not None
+            pygame.mouse.set_cursor(
+                pygame.SYSTEM_CURSOR_CROSSHAIR if dentro else pygame.SYSTEM_CURSOR_ARROW)
 
     def _clique(self, pos):
-        # Nesta etapa a selecao so muda o visual e os parametros contextuais.
-        self.seg_desenho.clicou(pos)
-        self.seg_tecnica.clicou(pos)
-        self.seg_modo.clicou(pos)
-        self.chk_preenchido.clicou(pos, self.fontes)
-        self.slider_espessura.clicou(pos)
-        self.chips_resolucao.clicou(pos)
+        if self.seg_desenho.clicou(pos):
+            return
+        if self.seg_tecnica.clicou(pos) or self.seg_modo.clicou(pos):
+            return
+        modo = self.seg_desenho.selecionado
+        if modo in (1, 2) and self.chk_preenchido.clicou(pos, self.fontes):
+            return
+        if self.slider_espessura.clicou(pos) or self.chips_resolucao.clicou(pos):
+            return
         tecnica = self._tecnica_atual()
-        if tecnica == 1:
-            self.chips_fator.clicou(pos)
-            self.chips_padrao.clicou(pos)
-        elif tecnica == 2:
-            self.chips_filtro.clicou(pos)
+        if tecnica == 1 and (self.chips_fator.clicou(pos) or
+                             self.chips_padrao.clicou(pos)):
+            return
+        if tecnica == 2 and self.chips_filtro.clicou(pos):
+            return
+        if modo == 2 and self.btn_fechar.habilitado and self.btn_fechar.clicou(pos):
+            self._fechar_poligono()
+            return
         for b in self.botoes_topo:
             if b.clicou(pos):
                 b.pressionado = True
+                self._acao_topo(b.texto)
+                return
+        self._clique_imagem(pos)
+
+    def _clique_imagem(self, pos):
+        pt = self._tela_para_cena(pos)
+        if pt is None:
+            return
+        modo = self.seg_desenho.selecionado
+        if modo == 0:  # reta
+            self.construcao.append(pt)
+            if len(self.construcao) == 2:
+                (x1, y1), (x2, y2) = self.construcao
+                self._adicionar(Reta(x1, y1, x2, y2, self._espessura()))
+        elif modo == 1:  # circulo
+            self.construcao.append(pt)
+            if len(self.construcao) == 2:
+                (cx, cy), (bx, by) = self.construcao
+                raio = math.hypot(bx - cx, by - cy)
+                if raio > 0:
+                    self._adicionar(Circunferencia(cx, cy, raio, self._espessura(),
+                                                   self.chk_preenchido.marcada))
+                else:
+                    self.construcao = []
+        else:  # poligono
+            if len(self.construcao) >= 3 and self._perto_do_primeiro(pos):
+                self._fechar_poligono()
+            else:
+                self.construcao.append(pt)
+
+    def _perto_do_primeiro(self, pos):
+        if not self.construcao:
+            return False
+        p0 = self._cena_para_tela(self.construcao[0])
+        return math.hypot(pos[0] - p0[0], pos[1] - p0[1]) <= RAIO_FECHAR
 
     def _atualizar(self, dt):
         self.seg_desenho.atualizar(dt)
@@ -174,7 +323,8 @@ class App:
         if mouse is None:
             mouse = pygame.mouse.get_pos()
         self.tela.fill(Paleta.superficie)
-        self._desenhar_area_trabalho(mouse)
+        self._desenhar_area_trabalho()
+        self._desenhar_previa(mouse)
         self._desenhar_painel(mouse)
         self._desenhar_barra_topo(mouse)
         self._desenhar_barra_status()
@@ -189,7 +339,6 @@ class App:
                          (LARG_PAINEL, 0), (LARG_PAINEL, ALTURA_JANELA))
         x = MARGEM_PAINEL
 
-        # cabecalho
         self.tela.blit(self.fontes["titulo"].render("Rasterizador 2D", True,
                                                     Paleta.texto), (x, 24))
         self.tela.blit(self.fontes["subtitulo"].render(
@@ -198,10 +347,10 @@ class App:
         self._rotulo("DESENHAR", x, 84)
         self.seg_desenho.desenhar(self.tela, self.fontes, mouse)
         modo = self.seg_desenho.selecionado
-        if modo in (1, 2):  # circulo ou poligono
+        if modo in (1, 2):
             self.chk_preenchido.desenhar(self.tela, self.fontes, mouse)
         self.slider_espessura.desenhar(self.tela, self.fontes, mouse)
-        self.btn_fechar.habilitado = (modo == 2)
+        self.btn_fechar.habilitado = (modo == 2 and len(self.construcao) >= 3)
         if modo == 2:
             self.btn_fechar.desenhar(self.tela, self.fontes, mouse)
 
@@ -220,8 +369,7 @@ class App:
         tecnica = self._tecnica_atual()
         if tecnica == 0:
             self.tela.blit(self.fontes["valor"].render(
-                "Rasterização direta, sem", True, Paleta.texto_secundario),
-                (x, 376))
+                "Rasterização direta, sem", True, Paleta.texto_secundario), (x, 376))
             self.tela.blit(self.fontes["valor"].render(
                 "suavização.", True, Paleta.texto_secundario), (x, 396))
         elif tecnica == 1:
@@ -265,27 +413,30 @@ class App:
         img = self.fontes["status"].render(texto, True, Paleta.texto_secundario)
         self.tela.blit(img, (LARG_PAINEL + 16, y + ALTURA_STATUS // 2 -
                              img.get_height() // 2))
-        dica = "Segure o botão direito para usar a lupa"
-        img_d = self.fontes["status"].render(dica, True, Paleta.texto_secundario)
+        img_d = self.fontes["status"].render(self._dica(), True, Paleta.texto_secundario)
         self.tela.blit(img_d, img_d.get_rect(
             midright=(LARGURA_JANELA - 16, y + ALTURA_STATUS // 2)))
 
-    def _desenhar_area_trabalho(self, mouse):
-        area = pygame.Rect(LARG_PAINEL, ALTURA_TOPO,
-                           LARGURA_JANELA - LARG_PAINEL,
-                           ALTURA_JANELA - ALTURA_TOPO - ALTURA_STATUS)
+    def _dica(self):
+        modo = self.seg_desenho.selecionado
+        n = len(self.construcao)
+        if modo == 0:
+            return "Clique no segundo ponto da reta" if n == 1 \
+                else "Clique no primeiro ponto da reta"
+        if modo == 1:
+            return "Clique na borda do círculo" if n == 1 \
+                else "Clique no centro do círculo"
+        if n >= 3:
+            return "Clique no primeiro vértice para fechar"
+        if n >= 1:
+            return "Clique para adicionar vértices"
+        return "Clique para o primeiro vértice"
+
+    def _desenhar_area_trabalho(self):
+        area = self._area_trabalho()
         pygame.draw.rect(self.tela, Paleta.fundo_trabalho, area)
-
-        w, h = self.res_render
-        disp_w = area.width - 2 * FOLGA_IMAGEM
-        disp_h = area.height - 2 * FOLGA_IMAGEM
-        escala = max(1, min(disp_w // w, disp_h // h))
-        img_w, img_h = w * escala, h * escala
+        escala, ix, iy, img_w, img_h = self._geo
         img = pygame.transform.scale(self.superficie_cena, (img_w, img_h))
-        ix = area.x + (area.width - img_w) // 2
-        iy = ALTURA_TOPO + (area.height - 24 - img_h) // 2
-
-        # sombra: 3 retangulos deslocados com transparencia decrescente
         for desloc, alfa in ((6, 18), (10, 10), (14, 5)):
             sombra = pygame.Surface((img_w, img_h), pygame.SRCALPHA)
             sombra.fill((0, 0, 0, alfa))
@@ -293,11 +444,36 @@ class App:
         self.tela.blit(img, (ix, iy))
         pygame.draw.rect(self.tela, Paleta.divisor,
                          pygame.Rect(ix - 1, iy - 1, img_w + 2, img_h + 2), width=1)
-
+        w, h = self.res_render
         legenda = f"{w} × {h} · exibida a {escala}×"
         img_leg = self.fontes["valor"].render(legenda, True, Paleta.texto_secundario)
         self.tela.blit(img_leg, img_leg.get_rect(
             center=(area.centerx, iy + img_h + 12 + img_leg.get_height() // 2)))
+
+    def _desenhar_previa(self, mouse):
+        if not self.construcao:
+            return
+        cor = Paleta.destaque
+        pts = [self._cena_para_tela(p) for p in self.construcao]
+        modo = self.seg_desenho.selecionado
+        if modo == 0 and len(pts) == 1:
+            pygame.draw.line(self.tela, cor, pts[0], mouse, 2)
+        elif modo == 1 and len(pts) == 1:
+            raio = int(math.hypot(mouse[0] - pts[0][0], mouse[1] - pts[0][1]))
+            if raio > 0:
+                pygame.draw.circle(self.tela, cor, (int(pts[0][0]), int(pts[0][1])),
+                                   raio, 2)
+        elif modo == 2 and pts:
+            if len(pts) >= 2:
+                pygame.draw.lines(self.tela, cor, False, pts, 2)
+            pygame.draw.line(self.tela, cor, pts[-1], mouse, 2)
+            if len(pts) >= 3 and self._perto_do_primeiro(mouse):
+                pygame.draw.circle(self.tela, cor, (int(pts[0][0]), int(pts[0][1])),
+                                   RAIO_FECHAR + 2, 2)
+        for p in pts:
+            c = (int(p[0]), int(p[1]))
+            pygame.draw.circle(self.tela, Paleta.superficie, c, 5)
+            pygame.draw.circle(self.tela, cor, c, 5, 2)
 
 
 def main():
